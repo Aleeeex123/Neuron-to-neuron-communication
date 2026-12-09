@@ -1,0 +1,45 @@
+<!DOCTYPE html>
+<html lang="ru">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Neuron-to-neuron</title>
+    <link rel="stylesheet" href="css/style.css">
+</head>
+
+<body>
+    <header>
+        <h1>Neuron-to-neuron communication</h1>
+        <p>Зацикливание двух нейронов</p>
+    </header>
+
+    <main>
+        <form id="sim-form" novalidate>
+            <h2>Параметры</h2>
+            <fieldset>
+                <legend>Стимул нейрона</legend>
+                <label>Ток, нА <input type="number" name="amp" value="0.6" step="any" min="0" max="5"></label>
+                <label>Длительность, мс <input type="number" name="dur" value="1" step="any" min="0.01" max="100"></label>
+                <label>Задержка, мс <input type="number" name="delay" value="5" step="any" min="0" max="500"></label>
+            </fieldset>
+            <fieldset>
+                <legend>Расчёт</legend>
+                <label>Время, мс <input type="number" name="tstop" value="40" step="any" min="1" max="3000"></label>
+                <label>Температура, °C <input type="number" name="celsius" value="6.3" step="any" min="0" max="40"></label>
+            </fieldset>
+            <p>
+                <button type="submit">Рассчитать</button>
+                <button type="reset">По умолчанию</button>
+            </p>
+        </form>
+
+        <section>
+            <p id="status" role="status"></p>
+        </section>
+    </main>
+
+    <script src="js/main.js"></script>
+</body>
+
+</html>

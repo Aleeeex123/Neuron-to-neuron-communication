@@ -18,10 +18,15 @@
         <form id="sim-form" novalidate>
             <h2>Параметры</h2>
             <fieldset>
-                <legend>Стимул нейрона</legend>
+                <legend>Стимул нейрона A</legend>
                 <label>Ток, нА <input type="number" name="amp" value="0.6" step="any" min="0" max="5"></label>
                 <label>Длительность, мс <input type="number" name="dur" value="1" step="any" min="0.01" max="100"></label>
                 <label>Задержка, мс <input type="number" name="delay" value="5" step="any" min="0" max="500"></label>
+            </fieldset>
+            <fieldset>
+                <legend>Синапс A -> B</legend>
+                <label>Вес, нСм <input type="number" name="weight" value="20" step="any" min="0" max="1000"></label>
+                <label>Задержка, мс <input type="number" name="syndelay" value="1" step="any" min="0" max="50"></label>
             </fieldset>
             <fieldset>
                 <legend>Расчёт</legend>

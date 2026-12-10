@@ -9,8 +9,9 @@ const GNA = 0.12, GK = 0.036, GL = 0.0003; // Максимальные пров�
 const ENA = 50, EK = -77, EL = -54.3, EREST = -65; // Потенциалы равновесия, мВ
 const RA = 35.4, CM = 1; // Сопротивление цитоплазмы (Ом·см), ёмкость мембраны (мкФ/см^2)
 const DT = 0.005, EVERY = 50; //Шаг расчёта, записи (0,25 мс)
+const TAU = 2; // Время спада проводимости синапса, мс
 
-//Геометрия каждого сегмента
+//Геометрия отдельного сегмента
 const seg = []; 
 for (const part of PARTS) {
   for (let k = 0; k < part.n; k++) {
@@ -49,7 +50,7 @@ function makeNeuron() {
 }
 
 //Расчёт на один шаг (0,005 мс) методом Эйлера (незначительно снижена точность в сравнении с NEURON, но легче считать)
-function step(nr, q, iinj) {
+function step(nr, q, iinj, gsyn) {
   const newV = [];
   for (let i = 0; i < seg.length; i++) {
     const v = nr.V[i], s = seg[i];
@@ -65,6 +66,7 @@ function step(nr, q, iinj) {
     } else {
       current = GL * s.area * 1e6 * (v - EREST);
     }
+    if (i == 0) current += gsyn * (v - 0); // Синапс на конце дендрита, потенциал равновесия 0 мВ
     if (i == SOMA) current -= iinj; // стимул вливается в сому
     if (i > 0) current += gax[i - 1] * (v - nr.V[i - 1]);
     if (i < seg.length - 1) current += gax[i] * (v - nr.V[i + 1]);
@@ -73,21 +75,39 @@ function step(nr, q, iinj) {
   nr.V = newV;
 }
 
+//Синапс
+function makeSynapse() { return { g: 0, queue: [], events: [] }; }
+
 //Весь расчёт
 function simulate(p) {
   const q = Math.pow(3, (p.celsius - 6.3) / 10);   // Q10 = 3, при 6,3 градусах Цельсия q = 1 (как в NEURON)
-  const A = makeNeuron();
-  const out = { soma: SOMA, dt: DT * EVERY, a: [A.V], reach: null };
+  const A = makeNeuron(), B = makeNeuron();
+  const ab = makeSynapse(); // Синапс A -> B
+  const decay = Math.exp(-DT / TAU);
+  const out = { soma: SOMA, dt: DT * EVERY, a: [A.V], b: [B.V], g: [0] };
   const steps = Math.round(p.tstop / DT);
 
   for (let s = 1; s <= steps; s++) {
     const t = s * DT;
-    const prevEnd = A.V[END];
-    step(A, q, t > p.delay && t <= p.delay + p.dur ? p.amp : 0);
-    if (out.reach === null && prevEnd < 0 && A.V[END] >= 0) out.reach = t;
-    if (s % EVERY == 0) out.a.push(A.V);
+    if (ab.queue.length > 0 && ab.queue[0] <= t) {
+      ab.queue.shift();
+      ab.g += p.weight / 1000; // нСм -> мкСм
+      ab.events.push(t);
+    }
+
+    const prevA = A.V[END];
+    step(A, q, t > p.delay && t <= p.delay + p.dur ? p.amp : 0, 0);
+    step(B, q, 0, ab.g);
+    ab.g *= decay;
+
+    if (prevA < 0 && A.V[END] >= 0) ab.queue.push(t + p.syndelay); // Спайк дошёл до конца аксона
+    if (s % EVERY == 0) {
+      out.a.push(A.V); out.b.push(B.V);
+      out.g.push(ab.g * 1000);
+    }
   }
   if (isNaN(A.V[0])) throw new Error('расчёт разошёлся (не число)');
+  out.events = ab.events;
   return out;
 }
 

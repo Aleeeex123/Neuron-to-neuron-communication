@@ -1,4 +1,4 @@
-const NAMES = ['amp', 'dur', 'delay', 'tstop', 'celsius'];
+const NAMES = ['amp', 'dur', 'delay', 'weight', 'syndelay', 'tstop', 'celsius'];
 const SPEED = 15; // Скорость анимации, мс модели в секунду
 const V_MIN = -75, V_MAX = 40; // Диапазон потенциала на рисунках, мВ
 
@@ -10,6 +10,7 @@ const trace = document.getElementById('trace').getContext('2d');
 let worker, data, params, t = 0, playing = false, last = 0, raf = 0;
 
 const num = (x) => String(+x.toFixed(2)).replace('.', ',');
+const peak = (rows, i) => Math.max(...rows.map((row) => row[i])); // Максимум потенциала сегмента i
 
 function say(text, kind) {
   status.textContent = text;
@@ -39,7 +40,7 @@ function run(p) {
   try {
     worker = new Worker('js/worker.js');
   } catch (err) {
-    say('Воркер не создан ' + err.message, 'error');
+    say('Воркер не создан. ' + err.message, 'error');
     return;
   }
   params = p;
@@ -63,22 +64,35 @@ function spikeTimes(rows) {
   return times;
 }
 
+//Почему сигнал не дошёл
+function explain(a, b) {
+  const p = params;
+  if (a.length == 0) {
+    if (p.amp == 0) return 'Ток равен 0: нейрон A не стимулируется.';
+    if (p.delay >= p.tstop) return 'Стимул начинается в t = ' + num(p.delay) + ' мс, а расчёт заканчивается в ' + num(p.tstop) + ' мс.';
+    if (p.celsius > 30) return 'Температура ' + num(p.celsius) + ' градусов слишком высокая: каналы работают слишком быстро и спайк гаснет.';
+    if (p.dur < 0.3) return 'Стимул слишком короткий (' + num(p.dur) + ' мс): мембрана не успевает зарядиться. Увеличьте длительность или ток.';
+    return 'Стимул слабый: сома A поднялась только до ' + num(peak(data.a, data.soma)) + ' мВ. Увеличьте ток (сейчас ' + num(p.amp) + ' нА) или длительность.';
+  }
+  if (data.events.length == 0) return 'Спайк A не дошёл до синапса: увеличьте время расчёта (сейчас ' + num(p.tstop) + ' мс).';
+  if (b.length == 0) {
+    if (p.weight == 0) return 'Вес синапса равен 0: сигнал не передаётся.';
+    if (p.tstop - data.events[0] < 5) return 'Синапс сработал в t = ' + num(data.events[0]) + ' мс, B не успел ответить. Увеличьте время расчёта.';
+    return 'Синапс сработал, но B поднялся только до ' + num(peak(data.b, data.soma)) + ' мВ. Увеличьте вес синапса (сейчас ' + num(p.weight) + ' нСм).';
+  }
+  return '';
+}
+
 //Вывод результата
 function finish(result, ms) {
   data = result;
-  const soma = data.a.map((row) => row[data.soma]);
-  const spikes = spikeTimes(soma);
-  let text = 'Расчёт завершён за ' + ms + ' мс. Спайков сомы: ' + spikes.length + '. ';
-  if (spikes.length == 0) {
-    text += 'Стимул слабый: сома поднялась только до ' + num(Math.max(...soma)) + ' мВ. Увеличьте ток (сейчас ' + num(params.amp) + ' нА) или длительность.';
-    say(text);
-  } else if (data.reach === null) {
-    text += 'Спайк не дошёл до конца аксона: увеличьте время расчёта.';
-    say(text);
-  } else {
-    text += 'Спайк дошёл до конца аксона за t = ' + num(data.reach) + ' мс.';
-    say(text, 'success');
-  }
+  const a = spikeTimes(data.a.map((row) => row[data.soma]));
+  const b = spikeTimes(data.b.map((row) => row[data.soma]));
+  let text = 'Расчёт завершён за ' + ms + ' мс. Спайков: A - ' + a.length + ', B - ' + b.length + '. ';
+  const problem = explain(a, b);
+  if (problem) text += problem;
+  else text += 'Задержка B после A: ' + num(b[0] - a[0]) + ' мс.';
+  say(text, problem ? '' : 'success');
   t = 0;
   start();
 }
@@ -128,15 +142,16 @@ function line(g, x1, y1, x2, y2) {
   g.stroke();
 }
 
-//Визуализация нейрона
-function drawNeuron(v, y, name) {
+// Визуализация нейрона
+function drawNeuron(v, y, mirror, name) {
   const N = v.length;
-  const px = (i) => 40 + 720 * i / (N - 1);
+  const px = (i) => mirror ? 800 - (40 + 720 * i / (N - 1)) : 40 + 720 * i / (N - 1);
   morph.lineWidth = 4;
   for (let i = 0; i < N - 1; i++) {
     morph.strokeStyle = color(v[i]);
     line(morph, px(i), y, px(i + 1), y);
   }
+
   morph.beginPath();
   morph.arc(px(data.soma), y, 10, 0, 2 * Math.PI);
   morph.fillStyle = color(v[data.soma]);
@@ -145,12 +160,27 @@ function drawNeuron(v, y, name) {
   morph.fillText(name, px(data.soma) - 12, y - 18);
 }
 
+function drawSynapse(x, g, label) {
+  morph.strokeStyle = 'gray';
+  morph.lineWidth = 1;
+  line(morph, x, 80, x, 220);
+  morph.fillStyle = g > 1 ? 'orange' : 'white'; // Оранжевый, пока проводимость больше 1 нСм
+  morph.fillRect(x - 5, 145, 10, 10);
+  morph.strokeStyle = 'black';
+  morph.strokeRect(x - 5, 145, 10, 10);
+  morph.fillStyle = 'black';
+  morph.fillText(label, x > 400 ? x - 55 : x + 10, 154);
+}
+
 function drawMorph(f) {
   morph.clearRect(0, 0, 800, 300);
   morph.font = '13px sans-serif';
-  drawNeuron(data.a[f], 150, 'soma');
+  drawSynapse(760, data.g[f], 'A -> B');
+  drawNeuron(data.a[f], 80, false, 'A.soma');
+  drawNeuron(data.b[f], 220, true, 'B.soma');
   morph.fillText('Цвет - потенциал: от -75 мВ (синий) до 40 мВ (красный)', 200, 290);
 }
+
 
 // График потенциалы сомы от времени
 function drawTrace() {
@@ -168,22 +198,26 @@ function drawTrace() {
     line(trace, 45, Y(v), 50, Y(v));
     trace.fillText(v, 18, Y(v) + 4);
   }
+
   for (let k = 0; k <= 5; k++) {
     line(trace, X(T * k / 5), 270, X(T * k / 5), 275);
     trace.fillText(num(T * k / 5), X(T * k / 5) - 8, 290);
   }
+
   trace.fillText('мВ', 6, 12);
   trace.fillText('мс', 783, 274);
-  trace.strokeStyle = 'red';
-  trace.fillStyle = 'red';
-  trace.fillText('soma', 70, 12);
-  trace.beginPath();
-  data.a.forEach((row, f) => {
-    if (f == 0) trace.moveTo(X(0), Y(row[data.soma]));
-    else trace.lineTo(X(f * data.dt), Y(row[data.soma]));
+  [[data.a, 'red', 'A.soma'], [data.b, 'blue', 'B.soma']].forEach(([rows, c, name], k) => {
+    trace.strokeStyle = c;
+    trace.fillStyle = c;
+    trace.fillText(name, 70 + 90 * k, 12);
+    trace.beginPath();
+    rows.forEach((row, f) => {
+      if (f == 0) trace.moveTo(X(0), Y(row[data.soma]));
+      else trace.lineTo(X(f * data.dt), Y(row[data.soma]));
+    });
+    trace.stroke();
   });
-  trace.stroke();
-  trace.strokeStyle = 'gray'; 
+  trace.strokeStyle = 'gray'; // Текущий момент
   line(trace, X(t), 20, X(t), 270);
 }
 

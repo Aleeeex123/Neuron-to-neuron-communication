@@ -29,13 +29,26 @@
                 <label>Задержка, мс <input type="number" name="syndelay" value="1" step="any" min="0" max="50"></label>
             </fieldset>
             <fieldset>
+                <legend>Обратная связь B -> A</legend>
+                <label>Вес, нСм <input type="number" name="echo" value="20" step="any" min="0" max="1000"></label>
+            </fieldset>
+            <fieldset>
+                <legend>Депрессия синапсов</legend>
+                <label>U, доля выброса <input type="number" name="use" value="0.2" step="any" min="0" max="1"></label>
+                <label>Восстановление, мс <input type="number" name="trec" value="200" step="any" min="1" max="5000"></label>
+            </fieldset>
+            <fieldset>
                 <legend>Расчёт</legend>
-                <label>Время, мс <input type="number" name="tstop" value="40" step="any" min="1" max="3000"></label>
+                <label>Время, мс <input type="number" name="tstop" value="150" step="any" min="1" max="3000"></label>
                 <label>Температура, °C <input type="number" name="celsius" value="6.3" step="any" min="0" max="40"></label>
             </fieldset>
             <p>
                 <button type="submit">Рассчитать</button>
                 <button type="reset">По умолчанию</button>
+            </p>
+            <p>
+                <button type="button" id="back"><- Назад</button>
+                <button type="button" id="forward">Вперёд -></button>
             </p>
         </form>
 
@@ -55,6 +68,48 @@
                 <button type="button" id="rewind">В начало</button>
                 <span id="clock">t = 0 мс</span>
             </div>
+            <p id="notes">В проекте использованы следующие формулы:
+                1. Задача параметров 
+                1.1 Площадь сегмента - area = pi * d * L
+                1.2 Ёмкость сегмента - C = cm * pi * d * 1000
+                1.3 Сопротивление сегмента - R = ra * L / (pi * (d/2)^2)
+                1.4 Связь соседей - gax = 1e6 / ((R_i + R_(i+1)) / 2)
+                1.5 Температура - q = 3^((celsius - 6.3) / 10)
+
+                2. Срабатывание синапса
+                2.1 x = 1 - (1-x) * exp(-(t - last) / trec)
+                2.2 x = x - use*x
+                2.3 amp = weight * x
+                2.4 g = g + amp/1000
+
+                3. Скорость ворот
+                3.11 am = 0.1 * (v+40) / (1 - exp(-(v+40)/10))     
+                3.12 bm = 4 * exp(-(v+65)/18)
+                3.21 ah = 0.07 * exp(-(v+65)/20)                   
+                3.22 bh = 1 / (1 + exp(-(v+35)/10))
+                3.31 an = 0.01 * (v+55) / (1 - exp(-(v+55)/10))    
+                3.32 bn = 0.125 * exp(-(v+65)/80)
+
+                4. Обновление ворот - x = x + dt*q*(a*(1-x) - b*x)
+
+                5. Проводимость каналов
+                5.1 gna = GNA * m^3 * h * area * 1e6
+                5.2 gk = GK * n^4 * area * 1e6
+
+                6. Ток через мембрану отдельного сегмента:
+                6.1 I = gna*(v-ENA) + gk*(v-EK) + GL*area*1e6*(v-EL)
+                6.2 I = GL*area*1e6*(v-EREST)
+
+                7. Синапс на самом дальнем сегменте дендрита - I = I + gsyn*(v-0)
+
+                8. Стимул в соме - I = I - iinj
+
+                9. Ток от соседних сегментов - I = I + gax_left*(v - V_left) + gax_right*(v - V_right)
+
+                10. Новый потенциал (Эйлером) - V_new = V - dt*I/C
+
+                11. Спад проводимости - g = g * exp(-dt/tau), где tau = 2 мс
+            </p>
         </section>
     </main>
 

@@ -1,4 +1,4 @@
-const NAMES = ['amp', 'dur', 'delay', 'weight', 'syndelay', 'tstop', 'celsius'];
+const NAMES = ['amp', 'dur', 'delay', 'weight', 'syndelay', 'echo', 'use', 'trec', 'tstop', 'celsius'];
 const SPEED = 15; // Скорость анимации, мс модели в секунду
 const V_MIN = -75, V_MAX = 40; // Диапазон потенциала на рисунках, мВ
 
@@ -30,6 +30,10 @@ function readForm() {
     p[name] = v;
   }
   return p;
+}
+
+function fillForm(p) {
+  for (const name of NAMES) form.elements[name].value = p[name];
 }
 
 //Передача воркеру
@@ -83,6 +87,25 @@ function explain(a, b) {
   return '';
 }
 
+//Итог цикла
+function echoText(a) {
+  const p = params, n = a.length - 1;
+  if (n > 0) {
+    const lastSpike = a[n], period = (lastSpike - a[0]) / n;
+    if (p.tstop - lastSpike > 2.5 * period) {
+      return ' Эхо затухло через ' + n + ' кр. (период около ' + num(period) + ' мс): синапс истощился, вес упал с ' +
+        num(p.weight) + ' до ' + num(data.amps[data.amps.length - 1]) + ' нСм - ниже порога.';
+    }
+    return ' Эхо идёт до конца расчёта: ' + n + ' кр., период около ' + num(period) + ' мс.' +
+      (p.use == 0 ? ' Депрессии нет (U = 0), поэтому эхо не затухает.' : ' Увеличьте время - эхо может затухнуть.');
+  }
+  if (data.events2.length == 0) return ' Эхо не успело: обратный синапс не сработал до конца расчёта. Увеличьте время.';
+  const t0 = data.events2[0];
+  if (p.tstop - t0 < 5) return ' Обратный синапс сработал в t = ' + num(t0) + ' мс, A не успел ответить. Увеличьте время.';
+  const v = Math.max(...data.a.slice(Math.floor(t0 / data.dt)).map((row) => row[data.soma]));
+  return ' Эхо не получилось: после обратного синапса A поднялся только до ' + num(v) + ' мВ. Увеличьте вес обратной связи (сейчас ' + num(p.echo) + ' нСм).';
+}
+
 //Вывод результата
 function finish(result, ms) {
   data = result;
@@ -90,8 +113,12 @@ function finish(result, ms) {
   const b = spikeTimes(data.b.map((row) => row[data.soma]));
   let text = 'Расчёт завершён за ' + ms + ' мс. Спайков: A - ' + a.length + ', B - ' + b.length + '. ';
   const problem = explain(a, b);
-  if (problem) text += problem;
-  else text += 'Задержка B после A: ' + num(b[0] - a[0]) + ' мс.';
+  if (problem) {
+    text += problem;
+  } else {
+    text += 'Задержка B после A: ' + num(b[0] - a[0]) + ' мс.';
+    if (params.echo > 0) text += echoText(a);
+  }
   say(text, problem ? '' : 'success');
   t = 0;
   start();
@@ -151,7 +178,6 @@ function drawNeuron(v, y, mirror, name) {
     morph.strokeStyle = color(v[i]);
     line(morph, px(i), y, px(i + 1), y);
   }
-
   morph.beginPath();
   morph.arc(px(data.soma), y, 10, 0, 2 * Math.PI);
   morph.fillStyle = color(v[data.soma]);
@@ -176,13 +202,14 @@ function drawMorph(f) {
   morph.clearRect(0, 0, 800, 300);
   morph.font = '13px sans-serif';
   drawSynapse(760, data.g[f], 'A -> B');
+  if (params.echo > 0) drawSynapse(40, data.g2[f], 'B -> A');
   drawNeuron(data.a[f], 80, false, 'A.soma');
   drawNeuron(data.b[f], 220, true, 'B.soma');
   morph.fillText('Цвет - потенциал: от -75 мВ (синий) до 40 мВ (красный)', 200, 290);
 }
 
 
-// График потенциалы сомы от времени
+// График потенциалы сом от времени
 function drawTrace() {
   const T = params.tstop;
   const X = (ms) => 50 + ms / T * 730;
@@ -198,12 +225,10 @@ function drawTrace() {
     line(trace, 45, Y(v), 50, Y(v));
     trace.fillText(v, 18, Y(v) + 4);
   }
-
   for (let k = 0; k <= 5; k++) {
     line(trace, X(T * k / 5), 270, X(T * k / 5), 275);
     trace.fillText(num(T * k / 5), X(T * k / 5) - 8, 290);
   }
-
   trace.fillText('мВ', 6, 12);
   trace.fillText('мс', 783, 274);
   [[data.a, 'red', 'A.soma'], [data.b, 'blue', 'B.soma']].forEach(([rows, c, name], k) => {
@@ -221,14 +246,28 @@ function drawTrace() {
   line(trace, X(t), 20, X(t), 270);
 }
 
-//Кнопки
+//Записи
 form.addEventListener('submit', (e) => {
   e.preventDefault();
   const p = readForm();
-  if (p) run(p);
+  if (!p) return;
+  history.pushState(p, '');
+  run(p);
 });
+
+window.addEventListener('popstate', (e) => {
+  if (e.state) {
+    fillForm(e.state);
+    run(e.state);
+  }
+});
+
+//Кнопки
 playBtn.addEventListener('click', () => (playing ? stop() : start()));
 document.getElementById('rewind').addEventListener('click', () => { stop(); t = 0; render(); });
+document.getElementById('back').addEventListener('click', () => history.back());
+document.getElementById('forward').addEventListener('click', () => history.forward());
 
 const first = readForm();
+history.replaceState(first, '');
 if (first) run(first);

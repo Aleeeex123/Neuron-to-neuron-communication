@@ -51,7 +51,7 @@ button:disabled { color: #777; cursor: default; }
 #status.success { background: #d4f0d4; }
 
 /* Белое окно*/
-#notes { min-height: 44px; margin: 0; padding: 6px 10px; border: 2px inset #eee; background: #fff; }
+#notes { min-height: 44px; margin: 0; padding: 6px 10px; border: 2px inset #eee; background: #fff; white-space: pre-line;}
 
 canvas { display: block; width: 100%; height: auto; background: #fff; }
 
